@@ -33,6 +33,25 @@ es_local_bind(es_node *node)
         goto err;
     }
 
+    /*
+     * Bound to a device, the binding requests, keepalives and the binding
+     * the ACS learns all go through it, whatever the routing table says.
+     * A missing device fails the bind; the restart loop retries it.
+     */
+    if (node->params.interface[0] != '\0')
+    {
+        ret = setsockopt(sk, SOL_SOCKET, SO_BINDTODEVICE,
+                         node->params.interface,
+                         strlen(node->params.interface) + 1);
+        if (ret < 0)
+        {
+            err("Failed to bind socket to %s: %s", node->params.interface,
+                strerror(errno));
+            rc = ES_ESKBINDFAIL;
+            goto err;
+        }
+    }
+
     if (node->params.local_port != 0)
     {
         addr.sin_family = AF_INET;

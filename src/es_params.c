@@ -51,6 +51,7 @@ parse_argument(es_params *params, const char *var, const char *value)
     PARSE_STR("acs-addr", acs_addr, 7);
     PARSE_PORT("acs-port", acs_port, 8);
     PARSE_TIMEOUT("restart-interval", restart_interval, 9);
+    PARSE_STR("interface", interface, ES_PARAM_INTERFACE_BIT);
 
     #undef PARSE_PORT
     #undef PARSE_TIMEOUT
@@ -99,7 +100,8 @@ es_params_read_config(es_params *params)
 
     fclose(f);
 
-    if (params->present_fields !=  ((1 << ES_TOTAL_PARAMS) - 1))
+    if ((params->present_fields & ((1 << ES_TOTAL_PARAMS) - 1)) !=
+        ((1 << ES_TOTAL_PARAMS) - 1))
     {
         return ES_EPARAMINSUFFICIENT;
     }
