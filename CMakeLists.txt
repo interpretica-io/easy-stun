@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.5)
 
-project(easy-stun C)
+project(easy-stun VERSION 0.1.8 LANGUAGES C)
 
 option(EASY_STUN_BUILD_EXECUTABLE "Build the easy-stun command-line tool" ON)
 

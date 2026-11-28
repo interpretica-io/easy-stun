@@ -1,115 +1,173 @@
 name: Build & Release
 
+# Releases are automatic. Bump VERSION in project() in CMakeLists.txt and push to
+# main. If no tag exists for that version yet, this workflow builds the
+# binaries, creates the tag and publishes a GitHub release. Pushing a tag
+# by hand (0.1.8 or v0.1.8) also publishes a release for that tag.
+
 on:
   push:
     branches:
       - main
       - master
     tags:
-      - "v*"
+      - "[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+"
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a run on main or on a tag: it may be publishing a release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Decide whether to release
+        id: v
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^project\(easy-stun VERSION ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' CMakeLists.txt)"
+          if [ -z "$version" ]; then
+            echo "::error::Cannot read VERSION from project() in CMakeLists.txt" >&2
+            exit 1
+          fi
+          echo "CMake version: $version"
+
+          release=false
+          tag="$version"
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            tag="$GITHUB_REF_NAME"
+            if [ "${tag#v}" != "$version" ]; then
+              echo "::error::Tag $tag does not match VERSION $version in CMakeLists.txt" >&2
+              exit 1
+            fi
+            release=true
+          elif [ "$GITHUB_EVENT_NAME" = "push" ] && \
+               { [ "$GITHUB_REF_NAME" = "main" ] || [ "$GITHUB_REF_NAME" = "master" ]; }; then
+            if git ls-remote --exit-code --tags origin "refs/tags/$version" "refs/tags/v$version" >/dev/null; then
+              echo "Tag for $version already exists, no release."
+            else
+              echo "No tag for $version yet, a release will be published."
+              release=true
+            fi
+          fi
+
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-14]
+        include:
+          # Ubuntu 22.04 keeps the glibc requirement of the binary low.
+          - { name: linux-x86_64, os: ubuntu-22.04 }
+          - { name: linux-arm64,  os: ubuntu-22.04-arm }
+          - { name: macos-arm64,  os: macos-15 }
+          - { name: macos-x86_64, os: macos-15-intel }
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
-      # Determine where the CMake project root is.
-      # Some repo layouts have CMakeLists.txt at the repository root,
-      # others keep the project under ./easy-stun.
-      - name: Detect project root
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ -f CMakeLists.txt ]; then
-            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
-          elif [ -f easy-stun/CMakeLists.txt ]; then
-            echo "PROJECT_DIR=easy-stun" >> "$GITHUB_ENV"
-          else
-            echo "Could not find CMakeLists.txt in '.' or './easy-stun'" >&2
-            ls -la
-            exit 1
-          fi
-          echo "Detected PROJECT_DIR=${PROJECT_DIR:-<unset>}"
-
-      - name: Install dependencies (Ubuntu)
+      - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake ninja-build pkg-config libssl-dev
+            build-essential cmake ninja-build libssl-dev
 
       - name: Install dependencies (macOS)
         if: runner.os == 'macOS'
-        run: |
-          brew update
-          brew install cmake ninja openssl@3 pkg-config
-
-      - name: Configure (Ubuntu)
-        if: runner.os == 'Linux'
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-
-      - name: Configure (macOS)
-        if: runner.os == 'macOS'
-        working-directory: ${{ env.PROJECT_DIR }}
         env:
-          OPENSSL_ROOT_DIR: /opt/homebrew/opt/openssl@3
-          PKG_CONFIG_PATH: /opt/homebrew/opt/openssl@3/lib/pkgconfig
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          brew install ninja openssl@3
+          echo "OPENSSL_ROOT_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          cmake --build build
+        run: cmake --build build
 
-      - name: Package artifact
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Install (smoke test)
+        run: cmake --install build --prefix "$RUNNER_TEMP/install"
+
+      - name: Check that OpenSSL is linked statically
         shell: bash
         run: |
           set -euo pipefail
-          BIN="build/easy-stun"
-          test -f "$BIN"
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            deps="$(otool -L build/easy-stun)"
+          else
+            deps="$(ldd build/easy-stun)"
+          fi
+          echo "$deps"
+          if echo "$deps" | grep -Eq 'lib(ssl|crypto)'; then
+            echo "::error::easy-stun links OpenSSL dynamically" >&2
+            exit 1
+          fi
 
-          OS="${{ runner.os }}"
-          ARCH="${{ runner.arch }}"
-          OUTDIR="dist"
-          mkdir -p "$OUTDIR"
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          NAME="easy-stun-${{ matrix.name }}"
+          mkdir -p dist
+          cp build/easy-stun dist/easy-stun
+          tar -C dist -czf "dist/${NAME}.tar.gz" easy-stun
+          (cd dist && shasum -a 256 "${NAME}.tar.gz" > "${NAME}.tar.gz.sha256")
+          echo "NAME=${NAME}" >> "$GITHUB_ENV"
 
-          NAME="easy-stun-${OS}-${ARCH}"
-          cp "$BIN" "$OUTDIR/easy-stun"
-          (cd "$OUTDIR" && tar -czf "${NAME}.tar.gz" easy-stun)
-
-          echo "ASSET_PATH=${{ env.PROJECT_DIR }}/$OUTDIR/${NAME}.tar.gz" >> "$GITHUB_ENV"
-          echo "ASSET_NAME=${NAME}.tar.gz" >> "$GITHUB_ENV"
-
-      - name: Upload build artifact (non-tag)
-        if: startsWith(github.ref, 'refs/tags/') != true
-        uses: actions/upload-artifact@v4
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
         with:
-          name: easy-stun-${{ runner.os }}-${{ runner.arch }}
-          path: ${{ env.ASSET_PATH }}
+          name: ${{ env.NAME }}
+          path: |
+            dist/${{ env.NAME }}.tar.gz
+            dist/${{ env.NAME }}.tar.gz.sha256
           if-no-files-found: error
 
-      - name: Upload release asset (tag)
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+  release:
+    name: Release ${{ needs.version.outputs.tag }}
+    needs: [version, build]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v8
         with:
-          files: ${{ env.ASSET_PATH }}
+          pattern: easy-stun-*
+          path: dist
+          merge-multiple: true
+
+      # On a push to main the action creates the tag on this commit.
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: easy-stun ${{ needs.version.outputs.tag }}
+          files: dist/*
           generate_release_notes: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          fail_on_unmatched_files: true
