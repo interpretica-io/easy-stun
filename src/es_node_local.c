@@ -8,6 +8,7 @@
 #include <sys/types.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <net/if.h>
 #include <sys/types.h>
 #include "es_node.h"
 #include "es_status.h"
@@ -40,9 +41,23 @@ es_local_bind(es_node *node)
      */
     if (node->params.interface[0] != '\0')
     {
+#if defined(SO_BINDTODEVICE)
         ret = setsockopt(sk, SOL_SOCKET, SO_BINDTODEVICE,
                          node->params.interface,
                          strlen(node->params.interface) + 1);
+#elif defined(IP_BOUND_IF)
+        /* Older Apple SDKs have no SO_BINDTODEVICE, only IP_BOUND_IF. */
+        unsigned int ifindex = if_nametoindex(node->params.interface);
+
+        if (ifindex == 0)
+            ret = -1;
+        else
+            ret = setsockopt(sk, IPPROTO_IP, IP_BOUND_IF,
+                             &ifindex, sizeof(ifindex));
+#else
+        errno = ENOTSUP;
+        ret = -1;
+#endif
         if (ret < 0)
         {
             err("Failed to bind socket to %s: %s", node->params.interface,
