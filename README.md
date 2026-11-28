@@ -1,130 +1,118 @@
-# easy-stun
+<p align="center">
+  <img src=".github/assets/banner.svg" alt="easy-stun" width="100%">
+</p>
 
-[![Build & Release](https://github.com/interpretica-io/easy-stun/actions/workflows/release.yml/badge.svg)](https://github.com/interpretica-io/easy-stun/actions/workflows/release.yml)
-[![Latest Release](https://img.shields.io/github/v/release/interpretica-io/easy-stun?sort=semver)](https://github.com/interpretica-io/easy-stun/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+<p align="center">
+  <a href="https://github.com/interpretica-io/easy-stun/actions/workflows/release.yml"><img src="https://github.com/interpretica-io/easy-stun/actions/workflows/release.yml/badge.svg?branch=main" alt="Build"></a>
+  <a href="https://github.com/interpretica-io/easy-stun/releases/latest"><img src="https://img.shields.io/github/v/release/interpretica-io/easy-stun?sort=semver&display_name=tag" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-linux%20%7C%20macos-informational" alt="Platforms">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/interpretica-io/easy-stun" alt="License"></a>
+</p>
 
-`easy-stun` is a small, fast STUN client focused on **discovering your public (NAT-mapped) address/port** by sending a STUN Binding Request and parsing the response. It’s designed to run continuously and keep the mapping alive, while executing optional user scripts on key events.
+easy-stun is a STUN client for a CPE that sits behind NAT. It sends a STUN
+Binding Request, reads the public address and port from the response, and
+runs your script with that address. It sends keepalives so the NAT mapping
+stays open, and it runs the script when an incoming UDP connection request
+arrives (TR-069 Annex G / TR-111).
 
-## What this project is for
+It is an IPv4 client only, not a STUN server.
 
-- **NAT mapping discovery** (public IP/port as seen by a STUN server)
-- **Keepalive** to reduce NAT mapping expiration
-- **Event hooks** via external scripts:
-  - `bind`: when a mapping is discovered/updated
-  - `cr`: when something that looks like a TR-111 connection request is received (currently a placeholder)
+## Install
 
-This is not a full STUN server implementation. It’s a client intended to be used as a building block in networking setups and automation.
+Prebuilt binaries for Linux (x86_64, arm64) and macOS (arm64, x86_64) are on
+the [releases page](https://github.com/interpretica-io/easy-stun/releases/latest).
+OpenSSL is linked statically, so the binary does not need it at run time.
 
-## How it works (high level)
-
-1. Creates a UDP socket (non-blocking).
-2. Sends a STUN Binding Request to a configured STUN server.
-3. Receives packets in an event-driven loop and processes STUN responses:
-   - extracts `MAPPED-ADDRESS` or `XOR-MAPPED-ADDRESS`
-4. Periodically sends keepalive pings to keep NAT mappings alive.
-5. Spawns an external script on certain events (fire-and-forget; does not block packet processing).
-
-## Requirements
-
-- C toolchain (clang or gcc)
-- CMake (>= 3.5)
-- Ninja (recommended) or Make
-- OpenSSL development headers/libs
-
-### macOS (Homebrew)
-
-- `cmake`, `ninja`, `pkg-config`, `openssl@3`
-
-### Linux (Debian/Ubuntu)
-
-- `build-essential`, `cmake`, `ninja-build`, `pkg-config`, `libssl-dev`
-
-## Build
-
-From the repository root:
-
-### Using CMake + Ninja (recommended)
-
-```
-cmake -S easy-stun -B easy-stun/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build easy-stun/build
+```sh
+curl -LO https://github.com/interpretica-io/easy-stun/releases/latest/download/easy-stun-linux-x86_64.tar.gz
+tar xzf easy-stun-linux-x86_64.tar.gz
+./easy-stun --config easy-stun.conf
 ```
 
-### Using the repo build script
+## Build from source
 
-There is a helper script used by the project:
+You need a C compiler, CMake 3.5 or later, Ninja (or Make) and the OpenSSL
+headers.
 
+- Debian/Ubuntu: `apt install build-essential cmake ninja-build libssl-dev`
+- macOS: `brew install cmake ninja openssl@3`
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
 ```
-cd easy-stun
-./scripts/make.sh
-```
+
+On macOS, if CMake does not find OpenSSL, add
+`-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)`.
+
+The build gives two targets:
+
+- `easy-stun`, the command-line tool;
+- `easy-stun-core`, a static library with the protocol code. To use it from
+  another CMake project, add this repository with `add_subdirectory()` and
+  link `easy-stun::core`. Set `-DEASY_STUN_BUILD_EXECUTABLE=OFF` to build
+  only the library.
 
 ## Run
 
-`easy-stun` expects a config file. The command line supports:
-
-- `--config <path>`: path to config file
-- `--fork`: run as a daemon (fork + detach)
-
-Example:
-
+```sh
+easy-stun --config <file> [--fork]
 ```
-./easy-stun/build/easy-stun --config ./config.txt
-./easy-stun/build/easy-stun --config ./config.txt --fork
-```
+
+- `--config <file>`: the configuration file (required).
+- `--fork`: detach and run in the background.
 
 ## Configuration
 
-The config file is space-delimited: `<key> <value>`, one per line.
+One `key value` pair per line, separated by a single space. All keys are
+required except `interface`.
 
-Keys used by `easy-stun`:
+| Key                  | Value                                                                  |
+| -------------------- | ---------------------------------------------------------------------- |
+| `local-port`         | Local UDP port. `any` or `0` lets the OS pick one.                     |
+| `remote-addr`        | STUN server host name or IPv4 address.                                 |
+| `remote-port`        | STUN server port, usually `3478`.                                      |
+| `username`           | User name for MESSAGE-INTEGRITY.                                       |
+| `password`           | Password for MESSAGE-INTEGRITY.                                        |
+| `script`             | Program to run on events, see [Script hooks](#script-hooks).           |
+| `keepalive-interval` | Seconds between keepalives. `0` disables them.                         |
+| `acs-addr`           | ACS host. Keepalives go to it as well as to the STUN server.           |
+| `acs-port`           | ACS port.                                                              |
+| `restart-interval`   | Seconds to wait before reconnecting after an error. `0`: exit instead. |
+| `interface`          | Optional. Send all traffic through this network interface.             |
 
-- `local-port <port|any>`
-  - UDP port to bind locally. Use `any` (or `0`) to let OS choose.
-- `remote-addr <host>`
-  - STUN server hostname/IP.
-- `remote-port <port>`
-  - STUN server port (typical STUN: 3478).
-- `username <string>`
-- `password <string>`
-  - Credentials used for MESSAGE-INTEGRITY (project-specific; depends on your server setup).
-- `script <path>`
-  - Path to an executable script that will be spawned on events.
-- `keepalive-interval <seconds>`
-  - Keepalive interval in seconds. Set to `0` to disable keepalives.
-- `acs-addr <host>`
-- `acs-port <port>`
-  - Address/port used for additional keepalive ping (useful for some deployments).
-- `restart-interval <seconds>`
-  - If non-zero, on connection error the client waits N seconds and retries.
+`interface` uses `SO_BINDTODEVICE` on Linux (needs root or `CAP_NET_RAW`)
+and `IP_BOUND_IF` on macOS.
 
-### Example config
+Example:
 
 ```
 local-port any
 remote-addr stun.example.com
 remote-port 3478
-username myuser
-password mypass
-script /usr/local/bin/easy-stun-hook.sh
+username cpe-0001
+password secret
+script /usr/local/bin/easy-stun-hook
 keepalive-interval 30
 acs-addr acs.example.com
 acs-port 7547
 restart-interval 5
+interface eth0
 ```
 
 ## Script hooks
 
-The configured `script` is spawned asynchronously. Exit codes are logged when the child process exits.
+easy-stun runs `script` through `/bin/sh` and does not wait for it to finish.
+It logs the exit code when the script exits.
 
-The script is invoked as:
+| Event                                    | Command line                          |
+| ---------------------------------------- | ------------------------------------- |
+| A Binding response arrives              | `<script> bind <public-ip> <port>`    |
+| A non-STUN packet arrives on the socket | `<script> cr <public-ip> <port>`      |
 
-- On mapping discovery/update:
-  - `<script> bind <mapped_ip> <mapped_port>`
-- On “connection request” packet (currently a placeholder detector):
-  - `<script> cr <mapped_ip> <mapped_port>`
+easy-stun does not parse the connection request yet: any UDP packet without
+the STUN magic cookie counts as one.
 
 ## License
 
-MIT
+[MIT](LICENSE)

@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-labelledby="t d">
+  <title id="t">easy-stun</title>
+  <desc id="d">A device behind NAT sends a STUN Binding Request and learns its public address and port.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#111c33"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#34d399"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1e2a44" stroke-width="1"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arrow-back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#34d399"/>
+    </marker>
+    <style>
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+      .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+      .box  { fill: #0f1a2e; stroke: #2b3a5c; stroke-width: 1.5; }
+      .lbl  { fill: #e2e8f0; font-size: 17px; font-weight: 600; }
+      .sub  { fill: #8da2c0; font-size: 13px; }
+    </style>
+  </defs>
+
+  <rect width="1280" height="320" rx="18" fill="url(#bg)"/>
+  <rect width="1280" height="320" rx="18" fill="url(#grid)" opacity="0.55"/>
+
+  <!-- Wordmark -->
+  <text x="72" y="148" class="mono" font-size="64" font-weight="700" fill="#f8fafc">easy<tspan fill="url(#accent)">-stun</tspan></text>
+  <text x="74" y="192" class="sans" font-size="21" fill="#a8b8d0">Find the public address behind NAT.</text>
+  <text x="74" y="220" class="sans" font-size="21" fill="#a8b8d0">Keep the mapping open.</text>
+  <rect x="74" y="246" width="56" height="4" rx="2" fill="url(#accent)"/>
+
+  <!-- Diagram: device -> NAT -> STUN server -->
+  <g class="mono">
+    <rect class="box" x="640" y="108" width="160" height="72" rx="10"/>
+    <text x="720" y="138" class="lbl" text-anchor="middle">device</text>
+    <text x="720" y="162" class="sub" text-anchor="middle">10.0.0.5:7507</text>
+
+    <rect x="866" y="92" width="64" height="104" rx="10" fill="#132238" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="898" y="150" class="lbl" text-anchor="middle" fill="#38bdf8" style="fill:#38bdf8">NAT</text>
+
+    <rect class="box" x="996" y="108" width="200" height="72" rx="10"/>
+    <text x="1096" y="138" class="lbl" text-anchor="middle">STUN server</text>
+    <text x="1096" y="162" class="sub" text-anchor="middle">:3478</text>
+
+    <!-- request -->
+    <path d="M800 126H864" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+    <path d="M932 126H994" stroke="#38bdf8" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="918" y="78" class="sub" text-anchor="middle">Binding Request</text>
+
+    <!-- response -->
+    <path d="M994 164H932" stroke="#34d399" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-back)"/>
+    <path d="M864 164H802" stroke="#34d399" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrow-back)"/>
+
+    <!-- result -->
+    <rect x="726" y="226" width="384" height="44" rx="22" fill="#0f2a24" stroke="#34d399" stroke-width="1.5"/>
+    <text x="918" y="254" text-anchor="middle" font-size="16" fill="#a7f3d0">XOR-MAPPED-ADDRESS 203.0.113.7:41822</text>
+    <path d="M720 182V248H724" fill="none" stroke="#34d399" stroke-width="1.5" stroke-dasharray="3 4"/>
+  </g>
+</svg>
