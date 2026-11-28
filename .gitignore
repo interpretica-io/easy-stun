@@ -40,3 +40,4 @@
 /build
 *.diff
 
+*.pcap
