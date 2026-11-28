@@ -9,19 +9,16 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/interpretica-io/easy-stun" alt="License"></a>
 </p>
 
-easy-stun is a STUN client for a CPE that sits behind NAT. It sends a STUN
-Binding Request, reads the public address and port from the response, and
-runs your script with that address. It sends keepalives so the NAT mapping
-stays open, and it runs the script when an incoming UDP connection request
-arrives (TR-069 Annex G / TR-111).
-
-It is an IPv4 client only, not a STUN server.
+easy-stun is a STUN client for a CPE behind NAT. It asks a STUN server for
+the CPE's public address and port and passes them to your script. After that,
+keepalives hold the NAT mapping open, and an incoming UDP connection request
+(TR-069 Annex G / TR-111) runs the script again. IPv4 only.
 
 ## Install
 
 Prebuilt binaries for Linux (x86_64, arm64) and macOS (arm64, x86_64) are on
 the [releases page](https://github.com/interpretica-io/easy-stun/releases/latest).
-OpenSSL is linked statically, so the binary does not need it at run time.
+The binary links OpenSSL statically, so the target machine doesn't need it.
 
 ```sh
 curl -LO https://github.com/interpretica-io/easy-stun/releases/latest/download/easy-stun-linux-x86_64.tar.gz
@@ -42,16 +39,13 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-On macOS, if CMake does not find OpenSSL, add
+On macOS, if CMake doesn't find OpenSSL, add
 `-DOPENSSL_ROOT_DIR=$(brew --prefix openssl@3)`.
 
-The build gives two targets:
-
-- `easy-stun`, the command-line tool;
-- `easy-stun-core`, a static library with the protocol code. To use it from
-  another CMake project, add this repository with `add_subdirectory()` and
-  link `easy-stun::core`. Set `-DEASY_STUN_BUILD_EXECUTABLE=OFF` to build
-  only the library.
+Besides the `easy-stun` tool, the build produces `easy-stun-core`, a static
+library with the protocol code. To use it from another CMake project, add
+this repository with `add_subdirectory()` and link `easy-stun::core`; pass
+`-DEASY_STUN_BUILD_EXECUTABLE=OFF` if you don't need the tool.
 
 ## Run
 
@@ -64,8 +58,8 @@ easy-stun --config <file> [--fork]
 
 ## Configuration
 
-One `key value` pair per line, separated by a single space. All keys are
-required except `interface`.
+One `key value` pair per line, separated by a single space. easy-stun won't
+start unless every key except `interface` is set.
 
 | Key                  | Value                                                                  |
 | -------------------- | ---------------------------------------------------------------------- |
@@ -78,7 +72,7 @@ required except `interface`.
 | `keepalive-interval` | Seconds between keepalives. `0` disables them.                         |
 | `acs-addr`           | ACS host. Keepalives go to it as well as to the STUN server.           |
 | `acs-port`           | ACS port.                                                              |
-| `restart-interval`   | Seconds to wait before reconnecting after an error. `0`: exit instead. |
+| `restart-interval`   | Seconds to wait before reconnecting after an error. `0` exits instead. |
 | `interface`          | Optional. Send all traffic through this network interface.             |
 
 `interface` uses `SO_BINDTODEVICE` on Linux (needs root or `CAP_NET_RAW`)
@@ -102,16 +96,16 @@ interface eth0
 
 ## Script hooks
 
-easy-stun runs `script` through `/bin/sh` and does not wait for it to finish.
-It logs the exit code when the script exits.
+easy-stun starts `script` with `/bin/sh -lc` and doesn't wait for it; the
+exit code shows up in the log once the script finishes.
 
-| Event                                    | Command line                          |
-| ---------------------------------------- | ------------------------------------- |
-| A Binding response arrives              | `<script> bind <public-ip> <port>`    |
-| A non-STUN packet arrives on the socket | `<script> cr <public-ip> <port>`      |
+| Event                                   | Command line                       |
+| --------------------------------------- | ---------------------------------- |
+| A Binding response arrives              | `<script> bind <public-ip> <port>` |
+| A non-STUN packet arrives on the socket | `<script> cr <public-ip> <port>`   |
 
-easy-stun does not parse the connection request yet: any UDP packet without
-the STUN magic cookie counts as one.
+easy-stun doesn't parse connection requests yet; any UDP packet without the
+STUN magic cookie counts as one.
 
 ## License
 
